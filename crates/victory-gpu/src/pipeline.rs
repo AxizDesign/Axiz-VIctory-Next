@@ -861,6 +861,7 @@ pub fn use_pipeline_cache(dir: std::path::PathBuf) {
 #[cfg(windows)]
 pub fn save_pipeline_cache() {
     library::save(true);
+    known::flush();
 }
 
 /// The names a title's shader container carries (`CS_..._1234abcd`), for the

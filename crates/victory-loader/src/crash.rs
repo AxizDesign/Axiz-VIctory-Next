@@ -444,7 +444,7 @@ fn memory_at(address: usize) -> String {
 mod tests {
     use super::*;
     use windows_sys::Win32::System::Diagnostics::Debug::{
-        EXCEPTION_RECORD, RtlCaptureContext, RtlCaptureStackBackTrace,
+        RtlCaptureContext, RtlCaptureStackBackTrace,
     };
 
     /// What [`capture_frames`] saw: our [`unwind`], then the system's walk.

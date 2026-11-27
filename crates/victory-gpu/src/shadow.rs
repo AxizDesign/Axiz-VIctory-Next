@@ -5645,10 +5645,12 @@ mod exact_card_tests {
     /// is found now, in the first slice too, and no unchanged piece.
     #[test]
     fn a_big_compare_finds_changes_in_its_first_slice() {
-        let Some(buffer) = warp_buffer() else {
+        const LEN: usize = 48 << 20;
+        let Some(host) = host() else {
+            assert!(!victory_shader::emit::host::prefer_nvidia(), "the NVIDIA fixture needs a device");
             return;
         };
-        const LEN: usize = 48 << 20;
+        let (buffer, _) = host.shared_buffer(65536).expect("a live buffer for the synthetic shadow");
         let before = vec![0u8; LEN];
         let mut copy = before.clone();
         let changed = [0usize, 100, (64 << 10) - 1, (64 << 10) + 5, 3 << 20, 20 << 20, 40 << 20, LEN - 1];

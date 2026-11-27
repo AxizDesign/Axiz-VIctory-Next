@@ -61,3 +61,19 @@ Donor license and provenance pins:
 [prior Axiz branch](https://github.com/AxizDesign/Axiz-VIctory/tree/codex/cpu-streaming).
 All imported components use GPL-3.0-or-later. The Vilocity compat component
 declares GPL-2.0-only and was excluded.
+
+## Candidate checkpoint
+
+Release executable: C:\Games\GTA6\Axiz-VIctory-Next\target\validated\coolfox-rc1\victory.exe.
+SHA-256: 20F98BE75E5C51700758DFB3E1820B35B8CE25C798BC10ECB8AA21A0070EB074.
+The unmodified reference passed 1,047 tests with 50 ignored and zero failures.
+The candidate passed focused tests for queue order, retirement batching,
+sampler limits and filtering, pipeline book retries, DRED formatting,
+device-removal fence handling, and the 48 MiB comparison.
+The generated 20 MiB GPU-local upload, writes and readback fixture passed
+for both builds. The candidate CPU decoder passed 25 focused tests.
+Full NVIDIA regression and the separate diagnostics build were started.
+Read candidate-regression.log and candidate-diagnostic.log in the local
+reference directory for their final status. No title or gameplay ran.
+Continue with full validation, then the deferred submission-prelude and
+DirectStorage ownership integrations with generated equivalence fixtures.

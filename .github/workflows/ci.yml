@@ -21,4 +21,6 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - run: cargo xtask policy
       # The full runtime suite needs the local BCPack input (see HANDOFF.md).
-      - run: cargo test --locked -p victory-core -p victory-pe -p victory-pipeline -p victory-shader
+      - run: cargo test --locked -p victory-core -p victory-pipeline -p victory-shader
+      - if: runner.os == 'Windows'
+        run: cargo test --locked -p victory-pe

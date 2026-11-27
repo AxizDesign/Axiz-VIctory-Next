@@ -1,4 +1,7 @@
-# cool_fox
+# Axiz-VIctory-Next
+
+An independently maintained Cool Fox-based compatibility runtime. See the [integration and build handoff](HANDOFF.md) for the exact sources, validation, local BCPack input and current limitations. The Cool Fox documentation below is retained for upstream context.
+
 
 [![CI](https://github.com/DoubleGhosty/cool_fox/actions/workflows/ci.yml/badge.svg)](https://github.com/DoubleGhosty/cool_fox/actions/workflows/ci.yml)
 

@@ -1119,45 +1119,6 @@ fn for_each_operand(op: &Op, mut f: impl FnMut(V)) {
             idx.iter().copied().for_each(f);
         }
     }
-    /// `known_i32` sees through the integer arithmetic over constants that
-    /// an `op_sel` half selection is made of, and stops at run-time values
-    /// and float arithmetic.
-    #[test]
-    fn known_i32_folds_constant_integer_arithmetic() {
-        let mut m = Module::default();
-        let i32t = m.int(32);
-        let fty = m.func_ty(i32t, vec![i32t]);
-        let f = m.function("dx.op.input", fty, Some(Attr::ReadNone), false);
-        let b = m.new_block();
-        let two = m.i32(0x4000_0000);
-        let (k16, low) = (m.i32(16), m.i32(0xFFFF));
-        let top = m.bin(b, Bin::LShr, two, k16);
-        let bottom = m.bin(b, Bin::And, two, low);
-        let hi = m.bin(b, Bin::Shl, bottom, k16);
-        let swapped = m.bin(b, Bin::Or, top, hi);
-        assert_eq!(m.known_i32(swapped), Some(0x4000));
-        let minus16 = m.i32(0xFFFF_FFF0);
-        assert_eq!(m.known_i32(minus16), Some(0xFFFF_FFF0));
-        let float = m.f32(2.0f32.to_bits());
-        let bits = m.cast(b, Cast::Bitcast, float, i32t);
-        assert_eq!(m.known_i32(bits), Some(0x4000_0000));
-        let shifted = m.bin(b, Bin::AShr, minus16, k16);
-        assert_eq!(m.known_i32(shifted), Some(u32::MAX));
-
-        let input = m.call(b, f, vec![two]);
-        assert_eq!(m.known_i32(input), None);
-        let mixed = m.bin(b, Bin::And, input, low);
-        assert_eq!(m.known_i32(mixed), None);
-        let yes = m.cmp(b, pred::EQ, input, two);
-        let same = m.select(b, yes, swapped, top);
-        assert_eq!(m.known_i32(same), Some(0x4000));
-        let either = m.select(b, yes, swapped, two);
-        assert_eq!(m.known_i32(either), None);
-        let sum = m.bin(b, Bin::Add, float, float);
-        assert_eq!(m.known_i32(sum), None);
-    }
-
-
 }
 
 /// A block's successors (at most two), without allocating.
@@ -1278,6 +1239,44 @@ impl Writer {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// `known_i32` sees through the integer arithmetic over constants that
+    /// an `op_sel` half selection is made of, and stops at run-time values
+    /// and float arithmetic.
+    #[test]
+    fn known_i32_folds_constant_integer_arithmetic() {
+        let mut m = Module::default();
+        let i32t = m.int(32);
+        let fty = m.func_ty(i32t, vec![i32t]);
+        let f = m.function("dx.op.input", fty, Some(Attr::ReadNone), false);
+        let b = m.new_block();
+        let two = m.i32(0x4000_0000);
+        let (k16, low) = (m.i32(16), m.i32(0xFFFF));
+        let top = m.bin(b, Bin::LShr, two, k16);
+        let bottom = m.bin(b, Bin::And, two, low);
+        let hi = m.bin(b, Bin::Shl, bottom, k16);
+        let swapped = m.bin(b, Bin::Or, top, hi);
+        assert_eq!(m.known_i32(swapped), Some(0x4000));
+        let minus16 = m.i32(0xFFFF_FFF0);
+        assert_eq!(m.known_i32(minus16), Some(0xFFFF_FFF0));
+        let float = m.f32(2.0f32.to_bits());
+        let bits = m.cast(b, Cast::Bitcast, float, i32t);
+        assert_eq!(m.known_i32(bits), Some(0x4000_0000));
+        let shifted = m.bin(b, Bin::AShr, minus16, k16);
+        assert_eq!(m.known_i32(shifted), Some(u32::MAX));
+
+        let input = m.call(b, f, vec![two]);
+        assert_eq!(m.known_i32(input), None);
+        let mixed = m.bin(b, Bin::And, input, low);
+        assert_eq!(m.known_i32(mixed), None);
+        let yes = m.cmp(b, pred::EQ, input, two);
+        let same = m.select(b, yes, swapped, top);
+        assert_eq!(m.known_i32(same), Some(0x4000));
+        let either = m.select(b, yes, swapped, two);
+        assert_eq!(m.known_i32(either), None);
+        let sum = m.bin(b, Bin::Add, float, float);
+        assert_eq!(m.known_i32(sum), None);
+    }
 
     #[test]
     fn vbr_and_blocks() {

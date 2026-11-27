@@ -22,7 +22,7 @@
 //!    on, pass every thread start and end on to the attached images.
 
 #[cfg(windows)]
-mod console_insn;
+mod console_ops;
 mod crash;
 #[cfg(windows)]
 pub mod frame_rate;
@@ -40,8 +40,6 @@ mod threads;
 mod thunks;
 #[cfg(windows)]
 mod tls;
-#[cfg(windows)]
-pub mod write_sites;
 #[cfg(windows)]
 mod windows;
 

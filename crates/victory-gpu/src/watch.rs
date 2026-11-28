@@ -255,6 +255,34 @@ pub(crate) fn lock_waits(frames: f64) -> String {
     )
 }
 
+/// Opt-in accounting usable with Release. These are totals across threads
+/// and may overlap submission and descriptor timings.
+static PROFILE: [std::sync::atomic::AtomicU64; 7] =
+    [const { std::sync::atomic::AtomicU64::new(0) }; 7];
+
+fn profile_start() -> Option<std::time::Instant> {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    ON.get_or_init(|| std::env::var_os("VICTORY_WRITE_WATCH_PROFILE").is_some_and(|v| v == "1"))
+        .then(std::time::Instant::now)
+}
+
+fn profile_add(counter: usize, value: u64) {
+    PROFILE[counter].fetch_add(value, std::sync::atomic::Ordering::Relaxed);
+}
+
+pub(crate) fn log_profile(frames: f64) {
+    let Some(_) = profile_start() else { return };
+    let counters: [f64; 7] = std::array::from_fn(|i|
+        PROFILE[i].swap(0, std::sync::atomic::Ordering::Relaxed) as f64 / frames.max(1.0));
+    let [calls, refused, bytes, found, kernel_ns, refused_ns, range_ns] = counters;
+    tracing::info!(
+        "write watch (all threads, per frame): {calls:.0} kernel calls ({refused:.0} refused), \
+         {:.1} MiB asked, {found:.0} dirty 4 KiB pages, {:.2} ms in kernel \
+         ({:.2} ms in refused calls), {:.2} ms acquiring range ownership",
+        bytes / (1 << 20) as f64, kernel_ns / 1e6, refused_ns / 1e6, range_ns / 1e6
+    );
+}
+
 /// The page ranges some thread is asking about: asking forgets what it
 /// answers, so until the answer is in the journal no other thread may ask
 /// about any of the same pages (it would be told they were not written).
@@ -266,6 +294,7 @@ struct Asking(usize, usize);
 
 impl Asking {
     fn hold(first: usize, last: usize) -> Asking {
+        let profile = profile_start();
         let mut held = ASKING.0.lock().unwrap_or_else(|e| e.into_inner());
         if held.iter().any(|&(a, b)| a < last && first < b) {
             held = waited(0, || {
@@ -277,6 +306,9 @@ impl Asking {
             });
         }
         held.push((first, last));
+        if let Some(profile) = profile {
+            profile_add(6, profile.elapsed().as_nanos() as u64);
+        }
         Asking(first, last)
     }
 
@@ -317,6 +349,7 @@ fn kernel_written(first: usize, last: usize) -> Option<Vec<(usize, u16)>> {
         let mut granularity = 0;
         #[cfg(feature = "diagnostics")]
         let started = std::time::Instant::now();
+        let profile = profile_start();
         // SAFETY: the answer buffer holds `count` entries.
         let failed = unsafe {
             GetWriteWatch(
@@ -328,6 +361,18 @@ fn kernel_written(first: usize, last: usize) -> Option<Vec<(usize, u16)>> {
                 &mut granularity,
             )
         } != 0;
+        if let Some(profile) = profile {
+            let ns = profile.elapsed().as_nanos() as u64;
+            profile_add(0, 1);
+            profile_add(2, ((last - first) * PAGE) as u64);
+            profile_add(4, ns);
+            if failed {
+                profile_add(1, 1);
+                profile_add(5, ns);
+            } else {
+                profile_add(3, count as u64);
+            }
+        }
         #[cfg(feature = "diagnostics")]
         {
             tally(10, u64::from(failed));

@@ -955,7 +955,7 @@ mod tests {
         }
         let exe = Path::new(r"C:\Games\GTA VI's\game_scarlett_master.exe");
         let first = [
-            "x", "--series-s", "--dlss", "performance", "--framegen", "2", "--fg-type", "dlss", "--set", "VICTORY_MFG_UNLOCKER=1", "--set",
+            "x", "--series-s", "--res", "1440", "--dlss", "performance", "--framegen", "2", "--fg-type", "dlss", "--set", "VICTORY_MFG_UNLOCKER=1", "--set",
             "VICTORY_X=a b", "--preload",
         ];
         let o = Line::try_parse_from(first).unwrap().play;

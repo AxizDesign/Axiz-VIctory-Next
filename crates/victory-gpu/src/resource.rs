@@ -1983,7 +1983,7 @@ pub(crate) fn room_lately() -> bool {
     if last >> 1 == tenth {
         return last & 1 != 0;
     }
-    let room = room(crate::host::host().and_then(|h| h.video_memory()));
+    let room = room(crate::host::host().and_then(|h| h.residency_memory()));
     LAST.store((tenth << 1) | u64::from(room), Relaxed);
     room
 }
@@ -2292,7 +2292,7 @@ pub(crate) fn let_go_idle() {
             crate::host::retire(made);
         }
     }
-    let memory = crate::host::host().and_then(|h| h.video_memory());
+    let memory = crate::host::host().and_then(|h| h.residency_memory());
     static KEEP: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     let keep = *KEEP
         .get_or_init(|| !matches!(std::env::var("VICTORY_TEXTURE_KEEP").as_deref(), Ok("0") | Ok("1")));
@@ -3111,7 +3111,7 @@ impl OnDemand {
         let Some(tiled) = &self.0.tiled else {
             return false;
         };
-        let (changed, waiting) = tiled.uploaded(&self.0.texture, held, room(crate::host::host().and_then(|h| h.video_memory())));
+        let (changed, waiting) = tiled.uploaded(&self.0.texture, held, room(crate::host::host().and_then(|h| h.residency_memory())));
         if changed {
             crate::descriptor::host::levels_changed(memory);
         }

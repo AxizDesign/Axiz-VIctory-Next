@@ -130,7 +130,7 @@ fn fill() {
         // On the card only while it has room to spare: a store there must not take what
         // textures need (seven tenths of the budget; the title's own copies stop at eight).
         let card_room = card_wanted
-            && host.video_memory().is_none_or(|[budget, used, ..]| used + SIZE <= budget / 100 * 70);
+            && host.residency_memory().is_none_or(|[budget, used, ..]| used + SIZE <= budget / 100 * 70);
         let (more_shared, more_card) = (shared < want, card < want && card_room);
         if !more_shared && !more_card {
             if !said && shared >= want && (card >= want || !card_room) && card_wanted {

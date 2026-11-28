@@ -37,3 +37,21 @@ The donor source's optional SDK and mod integrations were not activated.
 
 See [integration ledger](INTEGRATION.md) for ports, inherited subsystems,
 and deferred work.
+
+## Measured checks
+
+- On Windows 11 and RTX 5070 Ti Laptop (driver 621.14), the unmodified
+  GPU and loader baseline passed 487 tests, with two indirect-dispatch
+  fixture failures and 36 ignored. The imported fixtures exercise exact
+  budget exhaustion and assert both charging policies. Both tests pass
+  with the default policy and with `VICTORY_INDIRECT_REST=1`.
+- Nine warmed, alternating `victory.exe --version` launches measured
+  16.043 ms reference and 16.296 ms candidate median. This measures CLI
+  process startup. The ranges overlapped.
+- In the existing generated texture hash fixture, three alternating
+  runs of 12 lists sampling 48 textures of 4 MiB took 31.646 ms
+  reference and 31.411 ms candidate median for the deduplicated hashes.
+  Both ran 48 hashes and retained the same service order. This is a
+  CPU performance control for an inherited optimization.
+- No title was launched. Gameplay stability, rendering under sustained
+  streaming pressure, FPS and the old GPU hang remain unverified here.

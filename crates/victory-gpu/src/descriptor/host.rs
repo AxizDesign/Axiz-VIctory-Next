@@ -1341,21 +1341,40 @@ impl Due {
     /// each when they were taken.
     fn ordered(self, max: usize) -> (Vec<(u32, u64)>, Vec<Option<Checked>>) {
         let Due { mut again, mut fresh } = self;
-        // By the number of the write, counted over the run.
-        again.sort_unstable_by(|a, b| b.2.cmp(&a.2));
-        fresh.sort_unstable_by(|a, b| b.2.cmp(&a.2));
-        let mut order: Vec<(u32, u64)> = again.iter().map(|&(_, index, write, _)| (index, write)).collect();
-        let mut known: Vec<Option<Checked>> = again.iter().map(|a| a.3).collect();
-        let (mut new, mut old) = (0, fresh.len());
-        while new < old && order.len() < max {
-            order.push((fresh[new].1, fresh[new].2));
-            new += 1;
-            if new < old && order.len() < max {
-                old -= 1;
-                order.push((fresh[old].1, fresh[old].2));
+        // Bound the sort to the requested quota, preserving retry order and
+        // the original newest/oldest alternation for fresh entries.
+        let retry_first = |a: &(u64, u32, u64, Option<Checked>), b: &(u64, u32, u64, Option<Checked>)| b.2.cmp(&a.2);
+        if max < again.len() {
+            again.select_nth_unstable_by(max, retry_first);
+            again.truncate(max);
+        }
+        again.sort_unstable_by(retry_first);
+        let (mut order, mut known): (Vec<_>, Vec<_>) = again.into_iter()
+            .map(|(_, slot, write, checked)| ((slot, write), checked)).unzip();
+        let take = (max - order.len()).min(fresh.len());
+        if take != 0 {
+            let newest_first = |a: &(u64, u32, u64), b: &(u64, u32, u64)| b.2.cmp(&a.2);
+            let (newest_count, oldest_count) = (take.div_ceil(2), take / 2);
+            if newest_count < fresh.len() {
+                fresh.select_nth_unstable_by(newest_count, newest_first);
+            }
+            let (newest, rest) = fresh.split_at_mut(newest_count);
+            let split = rest.len() - oldest_count;
+            if oldest_count > 0 && split > 0 {
+                rest.select_nth_unstable_by(split, newest_first);
+            }
+            let oldest = &mut rest[split..];
+            newest.sort_unstable_by(newest_first);
+            oldest.sort_unstable_by(newest_first);
+            order.reserve(take);
+            for (i, &(_, slot, write)) in newest.iter().enumerate() {
+                order.push((slot, write));
+                if i < oldest_count {
+                    let (_, slot, write) = oldest[oldest_count - 1 - i];
+                    order.push((slot, write));
+                }
             }
         }
-        order.truncate(max);
         known.resize(order.len(), None);
         (order, known)
     }
@@ -5689,6 +5708,46 @@ fn null_view(at: D3D12_CPU_DESCRIPTOR_HANDLE) {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn bounded_texture_selection_preserves_the_full_queue_order() {
+        let mut queue = TextureQueue::default();
+        for i in 0..257 {
+            let slot = (i * 109) % 257;
+            queue.written(slot, i as u64 % 7, i as u64 % 13, false);
+            let write = queue.writes;
+            match i % 5 {
+                0 => queue.later(slot, write, i as u64 % 11, 8),
+                1 => queue.partly(slot, write, i as u64 % 9, 256),
+                2 => queue.hold(slot, write, 20),
+                _ => {}
+            }
+        }
+        queue.changed(3, 4, 5);
+        queue.room(10);
+
+        for frame in [0, 3, 9, 20] {
+            let mut ordered: Vec<_> = queue.slots.iter().filter(|(_, entry)| entry.due <= frame).collect();
+            ordered.sort_unstable_by_key(|(_, entry)| std::cmp::Reverse(entry.write));
+            let (retry, fresh): (Vec<_>, Vec<_>) =
+                ordered.into_iter().partition(|(_, entry)| entry.looks > 0 || entry.mapped > 0);
+            let mut expected: Vec<_> = retry.iter().map(|&(&slot, entry)| (slot, entry.write)).collect();
+            let mut fresh: std::collections::VecDeque<_> = fresh.into();
+            while let Some((&slot, entry)) = fresh.pop_front() {
+                expected.push((slot, entry.write));
+                if let Some((&slot, entry)) = fresh.pop_back() {
+                    expected.push((slot, entry.write));
+                }
+            }
+            for quota in [0, 1, 2, 3, 16, 64, 127, 200, 257, 300] {
+                let (entries, census) = queue.due_and_census(frame);
+                let (due, known) = entries.ordered(quota);
+                assert_eq!(known.len(), due.len());
+                assert_eq!(due, expected[..quota.min(expected.len())], "frame {frame}, quota {quota}");
+                assert_eq!(census[1] as usize, expected.len());
+            }
+        }
+    }
+
     use super::*;
 
     fn rr(size: u64, offset: u64, len: u64) -> (Option<(u64, u32)>, Option<Cut>) {

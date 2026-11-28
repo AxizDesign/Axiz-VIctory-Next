@@ -101,3 +101,29 @@ Capture another slow interval before changing page protection or heap
 synchronization behavior.
 
 Local archive: C:/Games/GTA6/Axiz-VIctory-Next/target/validated/nvidia-write-watch-rc2. Executable SHA-256: 27379CBEC9CDE83A71CB8DC9C1F875E202B866D2E6663CFBF4A5FC8743B784F5.
+
+## Scoped ownership for write-watch batches
+
+The follow-up slow capture reported 6.90–8.17 s frames with no PSOs
+being made. Successful GetWriteWatch calls accounted for 0.39–2.55 s
+per frame across threads. Refused calls accounted for less than 1 ms.
+Ranges requested per frame covered 1,813–1,962 MiB, with 3,609–4,580
+dirty 4 KiB pages returned. Acquiring range ownership took up to 1.82 s
+summed across threads. Frame, worker and kernel timings may overlap.
+
+Bulk queries now claim only the page spans their Windows calls can
+reset. Overlapping queries still wait for the dirty pages to be
+published to the journal. Bulk queries still serialize the journal's
+ahead snapshot. The new regression verifies that overlapping readers
+wait while a query in a gap can complete. The Release NVIDIA GPU suite
+passed 458 with zero failures and 36 ignored.
+
+The existing synthetic mixed-memory refresh test used six alternating
+pairs. The median was 14.19 ms with the global claim and 14.25 ms
+with scoped claims. The fixture does not reproduce the reported
+multi-second stalls. Scoped claims are on for this candidate. Set
+`VICTORY_WRITE_WATCH_SCOPED=0` for the old lock scope in a fresh process.
+The kernel query itself is unchanged. The remaining render-side gap
+before GPU submission also needs attribution.
+
+Local archive: C:/Games/GTA6/Axiz-VIctory-Next/target/validated/nvidia-watch-ranges-rc3. Executable SHA-256: ABA853C36E4B496871CD2CB2AC72468B14C59EEFC9E6DD1BCBC29E373D1A2572.

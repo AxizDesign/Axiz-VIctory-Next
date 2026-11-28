@@ -1,4 +1,7 @@
-# VIctory on NVIDIA
+# Axiz-VIctory-Next
+
+Independent VIctory-NVIDIA-based compatibility runtime. See [build and validation](HANDOFF.md) and the [integration ledger](INTEGRATION.md). The original foundation notes follow.
+
 
 > **Reporting a problem?** Please attach **both** logs from the run that went
 > wrong. Without them we can only guess. Paste `%LOCALAPPDATA%` into the address

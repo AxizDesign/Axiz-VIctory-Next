@@ -51,7 +51,7 @@ and deferred work.
 - In the existing generated texture hash fixture, three alternating
   runs of 12 lists sampling 48 textures of 4 MiB took 31.646 ms
   reference and 31.411 ms candidate median for the deduplicated hashes.
-  Both ran 48 hashes and retained the same service order. This is a
+  Both ran 48 hashes. This is a
   CPU performance control for an inherited optimization.
 - No title was launched. Gameplay stability, rendering under sustained
   streaming pressure, FPS and the old GPU hang remain unverified here.
@@ -65,3 +65,10 @@ enabled. Enabling the D3D12 debug layer caused the diagnostic fixture
 to stop during host-device initialization on this Windows setup, both
 with and without GPU-based validation. Full GBV coverage is unresolved.
 The runtime leaves the requested validation settings in place.
+
+## Validated Release
+
+The full Release workspace pass on the RTX 5070 Ti Laptop completed with
+1113 passed, 0 failed, and 48 ignored. Focused diagnostics checks are listed above.
+The local Release and PDB are archived under C:/Games/GTA6/Axiz-VIctory-Next/target/validated/nvidia-rc1.
+Executable SHA-256 is 78F99097DC938B65D900D9890EDE7AB2E7D2272AA7180EE7FFDEBFBD5959E3DD.

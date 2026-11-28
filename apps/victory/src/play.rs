@@ -75,15 +75,12 @@ const SETTINGS: &[(&str, &str)] = &[
     ("VICTORY_PASSES_HOT", "1"),
     // The layer's threads a frame waits for, above normal priority (foxhound: cutscene worst second 74.8 -> 63.8 ms)
     ("VICTORY_HELPER_PRIORITY", "1"),
-    // Shader writes into big write-combined copies stay on the card
-    ("VICTORY_WC_NO_BACK", "1"),
-    ("VICTORY_WC_NO_BACK_MIN_KB", "1024"),
     // The title's page-mapping copies kept without Windows views
     ("VICTORY_SOFT_VIEWS", "copies"),
     // Textures
     ("VICTORY_TEXTURE_POOL", "1"),
     ("VICTORY_RIPE_BLOCKS", "0"),
-    ("VICTORY_TEXTURE_NO_WAIT", "1"),
+    ("VICTORY_TEXTURE_NO_WAIT", "0"),
     ("VICTORY_TEXTURE_CATCHUP", "0"),
     ("VICTORY_TEXTURE_STAGE_MS", "16"),
     ("VICTORY_LEVELS_ON_DEMAND", "0"),
@@ -98,14 +95,8 @@ const SETTINGS: &[(&str, &str)] = &[
     ("VICTORY_SPANS_QUICK", "1"),
     ("VICTORY_SYNC_FINE", "1"),
     ("VICTORY_HEAP_SYNC_AT_SUBMIT", "1"),
-    // Light without the title's ray tracing
-    ("VICTORY_AMBIENT", "0.8"),
-    ("VICTORY_AMBIENT_AIR", "1.5"),
-    ("VICTORY_AMBIENT_SPECULAR", "1"),
     // Pixel programs keep the console's early depth test
     ("VICTORY_EARLY_DEPTH", "1"),
-    // Left out: the decal heap's defragmentation and the heat-haze pass
-    ("VICTORY_LEAVE_OUT", "02384a60fda6f2d0,731a39171b568298"),
     // Pipelines the title makes are written down, for `victory warm`
     ("VICTORY_PIPELINE_BOOK", "1"),
 ];
@@ -138,10 +129,10 @@ pub(crate) struct Play {
     series_s: bool,
     /// 1440: output and scene 2560x1440; 1080to1440: scene 1920x1080
     /// upscaled by the title; 4k: the stock 3840x2160 output.
-    #[arg(long, default_value = "1440", value_parser = RESOLUTIONS)]
+    #[arg(long, default_value = "4k", value_parser = RESOLUTIONS)]
     res: String,
     /// DLSS in place of the title's upscaling (needs NVIDIA's files).
-    #[arg(long, default_value = "quality", value_parser = DLSS_MODES)]
+    #[arg(long, default_value = "off", value_parser = DLSS_MODES)]
     dlss: String,
     /// DLSS frame generation on from the start: frames shown for each one
     /// rendered, 2 to 6. Without it, it is ready and the F1 menu switches it.

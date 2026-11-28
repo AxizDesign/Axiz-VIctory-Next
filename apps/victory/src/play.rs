@@ -986,7 +986,7 @@ mod tests {
         let plain = Line::try_parse_from(["x"]).unwrap().play;
         assert_eq!(
             restart_args(&plain, exe),
-            r"play 'C:\Games\GTA VI''s\game_scarlett_master.exe' --res '1440' --dlss 'quality' --fg-type 'auto' --fps 1000"
+            r"play 'C:\Games\GTA VI''s\game_scarlett_master.exe' --res '4k' --dlss 'off' --fg-type 'auto' --fps 1000"
         );
     }
 

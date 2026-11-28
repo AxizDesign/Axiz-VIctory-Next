@@ -289,41 +289,83 @@ pub(crate) fn log_profile(frames: f64) {
 /// Taken before the journal's lock, never under it.
 static ASKING: (Mutex<Vec<(usize, usize)>>, Condvar) = (Mutex::new(Vec::new()), Condvar::new());
 
-/// Pages `[first, last)` held in [`ASKING`] until dropped.
-struct Asking(usize, usize);
+/// Bulk queries also change the journal's single ahead snapshot. Serialize
+/// them with each other while allowing disjoint individual queries to run.
+static BULK_ASKING: Mutex<()> = Mutex::new(());
+
+type PageSpan = (usize, usize);
+
+/// Pages held until the kernel's resetting query has been published.
+enum Asking {
+    One(PageSpan),
+    Batch(Vec<PageSpan>),
+}
 
 impl Asking {
-    fn hold(first: usize, last: usize) -> Asking {
+    fn hold(first: usize, last: usize) -> Self {
+        Self::One((first, last)).acquire()
+    }
+
+    fn batch(ranges: Vec<PageSpan>) -> Self {
+        static SCOPED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+        if !*SCOPED.get_or_init(|| std::env::var_os("VICTORY_WRITE_WATCH_SCOPED").is_none_or(|v| v != "0")) {
+            return Self::hold(0, usize::MAX);
+        }
+        Self::hold_ranges(ranges)
+    }
+
+    fn hold_ranges(mut ranges: Vec<PageSpan>) -> Self {
+        ranges.sort_unstable();
+        let mut count = 0;
+        for i in 0..ranges.len() {
+            let (first, last) = ranges[i];
+            if count > 0 && first <= ranges[count - 1].1 {
+                ranges[count - 1].1 = last.max(ranges[count - 1].1);
+            } else {
+                ranges[count] = (first, last);
+                count += 1;
+            }
+        }
+        ranges.truncate(count);
+        Self::Batch(ranges).acquire()
+    }
+
+    fn ranges(&self) -> &[PageSpan] {
+        match self {
+            Self::One(range) => std::slice::from_ref(range),
+            Self::Batch(ranges) => ranges,
+        }
+    }
+
+    fn acquire(self) -> Self {
         let profile = profile_start();
+        let ranges = self.ranges();
+        let overlaps = |held: &[PageSpan]| {
+            held.iter().any(|&(first, last)| {
+                let i = ranges.partition_point(|&(_, end)| end <= first);
+                ranges.get(i).is_some_and(|&(start, _)| start < last)
+            })
+        };
         let mut held = ASKING.0.lock().unwrap_or_else(|e| e.into_inner());
-        if held.iter().any(|&(a, b)| a < last && first < b) {
+        if overlaps(&held) {
             held = waited(0, || {
-                let mut held = held;
-                while held.iter().any(|&(a, b)| a < last && first < b) {
-                    held = ASKING.1.wait(held).unwrap_or_else(|e| e.into_inner());
-                }
-                held
+                ASKING.1.wait_while(held, |held| overlaps(held)).unwrap_or_else(|e| e.into_inner())
             });
         }
-        held.push((first, last));
+        held.extend_from_slice(ranges);
         if let Some(profile) = profile {
             profile_add(6, profile.elapsed().as_nanos() as u64);
         }
-        Asking(first, last)
-    }
-
-    /// Everything: an asking for a whole submission.
-    fn hold_all() -> Asking {
-        Asking::hold(0, usize::MAX)
+        drop(held);
+        self
     }
 }
 
 impl Drop for Asking {
     fn drop(&mut self) {
+        let ranges = self.ranges();
         let mut held = ASKING.0.lock().unwrap_or_else(|e| e.into_inner());
-        if let Some(i) = held.iter().position(|&r| r == (self.0, self.1)) {
-            held.swap_remove(i);
-        }
+        held.retain(|range| ranges.binary_search(range).is_err());
         drop(held);
         ASKING.1.notify_all();
     }
@@ -431,11 +473,11 @@ pub(crate) fn ask_ahead(ranges: &[(usize, usize)]) {
     pieces.sort_unstable();
     // The submission's one asking stands ([`ask_once`]): what it does not
     // hold is left to `writes`.
+    let _bulk = BULK_ASKING.lock().unwrap_or_else(|e| e.into_inner());
     if journal().kept {
         return;
     }
-    let _all = Asking::hold_all();
-    let (mut asked, mut written) = (Vec::new(), Vec::new());
+    let mut groups = Vec::new();
     let mut i = 0;
     while i < pieces.len() {
         let first = pieces[i].0;
@@ -448,8 +490,15 @@ pub(crate) fn ask_ahead(ranges: &[(usize, usize)]) {
             last = last.max(pieces[k].1);
             k += 1;
         }
-        ask_run(&pieces[i..k], &mut asked, &mut written);
+        if k - i > 1 {
+            groups.push((i..k, (first, last)));
+        }
         i = k;
+    }
+    let _ranges = Asking::batch(groups.iter().map(|(_, range)| *range).collect());
+    let (mut asked, mut written) = (Vec::new(), Vec::new());
+    for (group, _) in groups {
+        ask_run(&pieces[group], &mut asked, &mut written);
     }
     note_hot(&written);
     let mut j = journal_mut();
@@ -644,7 +693,9 @@ pub(crate) fn ask_once(ranges: &[(usize, usize)]) {
 /// [`ask_once`] after its [`ask_ahead`]: what that left to `writes`, and the
 /// asking stands.
 fn ask_rest(ranges: &[(usize, usize)]) {
-    let _all = Asking::hold_all();
+    let _bulk = BULK_ASKING.lock().unwrap_or_else(|e| e.into_inner());
+    let _ranges = Asking::batch(ranges.iter().filter(|&&(start, end)| start < end)
+        .map(|&(start, end)| (start / PAGE, end.div_ceil(PAGE))).collect());
     let mut ahead = {
         let mut j = journal_mut();
         j.ahead.take()
@@ -3337,6 +3388,46 @@ pub(crate) mod test_books {
 #[cfg(test)]
 mod parts_tests {
     use super::*;
+
+    #[test]
+    fn a_bulk_claim_blocks_overlaps_but_allows_disjoint_queries() {
+        use std::sync::mpsc;
+        use std::time::Duration;
+
+        // A gap between the two merged spans must stay available.
+        let base = usize::MAX / 2;
+        let batch = Asking::hold_ranges(vec![
+            (base + 8, base + 12),
+            (base, base + 4),
+            (base + 2, base + 6),
+        ]);
+        assert_eq!(batch.ranges(), &[(base, base + 6), (base + 8, base + 12)]);
+
+        std::thread::scope(|scope| {
+            let (ready, waiting) = mpsc::channel();
+            let (done, observed) = mpsc::channel();
+            let overlapping = scope.spawn(move || {
+                ready.send(()).unwrap();
+                let _claim = Asking::hold(base + 5, base + 6);
+                done.send(()).unwrap();
+            });
+            waiting.recv().unwrap();
+            let (done, in_gap) = mpsc::channel();
+            let disjoint = scope.spawn(move || {
+                let _claim = Asking::hold(base + 6, base + 8);
+                done.send(()).unwrap();
+            });
+
+            let gap_before_drop = in_gap.recv_timeout(Duration::from_secs(2));
+            let overlap_before_drop = observed.recv_timeout(Duration::from_millis(25));
+            drop(batch);
+            disjoint.join().unwrap();
+            overlapping.join().unwrap();
+            assert!(gap_before_drop.is_ok(), "the batch blocked a disjoint query");
+            assert_eq!(overlap_before_drop, Err(mpsc::RecvTimeoutError::Timeout));
+            assert_eq!(observed.try_recv(), Ok(()));
+        });
+    }
 
     #[test]
     fn ranges_asked_ahead_hold_what_lies_in_one_of_them() {

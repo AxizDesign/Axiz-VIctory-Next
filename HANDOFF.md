@@ -72,3 +72,32 @@ The full Release workspace pass on the RTX 5070 Ti Laptop completed with
 1113 passed, 0 failed, and 48 ignored. Focused diagnostics checks are listed above.
 The local Release and PDB are archived under C:/Games/GTA6/Axiz-VIctory-Next/target/validated/nvidia-rc1.
 Executable SHA-256 is 78F99097DC938B65D900D9890EDE7AB2E7D2272AA7180EE7FFDEBFBD5959E3DD.
+
+## Write-watch follow-up
+
+The supplied NVIDIA run reported 4,235 and 6,015 ms frames, zero
+pipelines being made, and 1,192 and 1,473 ms in submission write-watch
+work. Descriptor synchronization spent another reported 1,113 and
+1,303 ms in its full phase. The workers can overlap, so these counters
+must not be added to reconstruct wall time. The 6,015 ms frame had
+5,602 ms with no runtime commands queued on the GPU.
+
+The Belobug range coverage index (`c83e54c8`) preserves the rule that a
+refresh can reuse a single covering kernel query. It leaves write tracking,
+descriptor mirroring and journal timestamps in place. A generated lookup
+workload with 480 intervals and 9,200 lookups per round had matching
+checksums. Across five paired runs of 240 rounds the median changed from
+423.705 to 16.349 ms. That measures CPU journal lookup only. The existing
+mixed-memory refresh workload went from 14.06 to 13.71 ms per synthetic
+frame across two runs each, too small a sample to establish a runtime
+speedup. RTX Release GPU tests passed 457, with zero failed and 36 ignored.
+
+Enable `VICTORY_WRITE_WATCH_PROFILE=1` in a fresh process to add kernel
+call counts, failures, scanned bytes, dirty pages and range-lock time
+to the regular Release frame log. `VICTORY_LOG_FILE` persists that log
+outside the repository. The timings sum across threads and can overlap.
+Neither synthetic fixture reproduced the reported multi-second stalls.
+Capture another slow interval before changing page protection or heap
+synchronization behavior.
+
+Local archive: C:/Games/GTA6/Axiz-VIctory-Next/target/validated/nvidia-write-watch-rc2. Executable SHA-256: 27379CBEC9CDE83A71CB8DC9C1F875E202B866D2E6663CFBF4A5FC8743B784F5.

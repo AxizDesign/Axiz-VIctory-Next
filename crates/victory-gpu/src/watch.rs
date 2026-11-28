@@ -453,6 +453,37 @@ const AHEAD_GAP: usize = (8 << 20) / PAGE;
 /// The most one asking covers (its answer needs 8 bytes per 4 KiB page).
 const AHEAD_MAX: usize = (1 << 30) / PAGE;
 
+/// Plan the resetting queries in increasing address order. Do not fill
+/// large sparse gaps: Windows scans the whole span even when the title
+/// requested only a small part of it. Count overlapping ranges once.
+fn ahead_groups(pieces: &[PageSpan], dense: bool) -> Vec<(std::ops::Range<usize>, PageSpan)> {
+    let mut groups = Vec::new();
+    let mut i = 0;
+    while i < pieces.len() {
+        let (first, mut last) = pieces[i];
+        let mut covered = last - first;
+        let mut k = i + 1;
+        while let Some(&(start, end)) = pieces.get(k) {
+            let next = last.max(end);
+            let extra = next - last.max(start);
+            let span = next - first;
+            if start > last + AHEAD_GAP || span > AHEAD_MAX
+                || (dense && span > (covered + extra) * 8)
+            {
+                break;
+            }
+            last = next;
+            covered += extra;
+            k += 1;
+        }
+        if k - i > 1 {
+            groups.push((i..k, (first, last)));
+        }
+        i = k;
+    }
+    groups
+}
+
 /// Asks the kernel about many ranges `(start, end)` at once, before the
 /// [`writes`] of each: ranges close together are one asking, and `writes`
 /// then answers from the journal until [`ask_ahead_done`]. The world's
@@ -477,24 +508,9 @@ pub(crate) fn ask_ahead(ranges: &[(usize, usize)]) {
     if journal().kept {
         return;
     }
-    let mut groups = Vec::new();
-    let mut i = 0;
-    while i < pieces.len() {
-        let first = pieces[i].0;
-        let mut last = pieces[i].1;
-        let mut k = i + 1;
-        while k < pieces.len()
-            && pieces[k].0 <= last + AHEAD_GAP
-            && last.max(pieces[k].1) - first <= AHEAD_MAX
-        {
-            last = last.max(pieces[k].1);
-            k += 1;
-        }
-        if k - i > 1 {
-            groups.push((i..k, (first, last)));
-        }
-        i = k;
-    }
+    static DENSE: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    let dense = *DENSE.get_or_init(|| std::env::var_os("VICTORY_WRITE_WATCH_DENSE").is_none_or(|v| v != "0"));
+    let groups = ahead_groups(&pieces, dense);
     let _ranges = Asking::batch(groups.iter().map(|(_, range)| *range).collect());
     let (mut asked, mut written) = (Vec::new(), Vec::new());
     for (group, _) in groups {
@@ -3388,6 +3404,15 @@ pub(crate) mod test_books {
 #[cfg(test)]
 mod parts_tests {
     use super::*;
+
+    #[test]
+    fn ahead_queries_do_not_scan_sparse_gaps_or_count_overlaps_twice() {
+        let pieces = [(0, 1), (0, 1), (3, 4), (24, 25), (48, 49), (50, 51)];
+        assert_eq!(ahead_groups(&pieces, true), vec![(0..3, (0, 4)), (4..6, (48, 51))]);
+        assert_eq!(ahead_groups(&pieces, false), vec![(0..6, (0, 51))]);
+        let repeated = [(0, 1), (0, 1), (0, 1), (0, 1), (24, 25)];
+        assert_eq!(ahead_groups(&repeated, true), vec![(0..4, (0, 1))]);
+    }
 
     #[test]
     fn a_bulk_claim_blocks_overlaps_but_allows_disjoint_queries() {

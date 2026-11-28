@@ -127,3 +127,27 @@ The kernel query itself is unchanged. The remaining render-side gap
 before GPU submission also needs attribution.
 
 Local archive: C:/Games/GTA6/Axiz-VIctory-Next/target/validated/nvidia-watch-ranges-rc3. Executable SHA-256: ABA853C36E4B496871CD2CB2AC72468B14C59EEFC9E6DD1BCBC29E373D1A2572.
+
+## Avoid scanning sparse gaps in write-watch batches
+
+The earlier profile recorded roughly 1.8–1.9 GiB queried per slow frame.
+Ahead planning now groups ranges only if requested pages cover at least
+one eighth of the span, counting overlapping requests once. Separate
+ranges still get their normal resetting query in the fallback pass.
+Set `VICTORY_WRITE_WATCH_DENSE=0` in a fresh process to compare with
+the former gap policy.
+
+On Windows, a generated 256 MiB reservation with one changed 64 KiB-range
+per 4 MiB took 0.191 ms when queried as one span and 0.020–0.021 ms when
+queried as separate ranges. Dirty-page counts matched after warm-up.
+With four alternating pairs of the existing mixed-memory refresh fixture,
+the medians were 14.245 ms before and 12.730 ms after. This is the refresh
+phase only. The Release GPU suite on NVIDIA passed 459 with zero failures
+and 36 ignored. Separately, all 50 watch tests passed in fallback mode.
+
+The prior RC3 remains archived. The local launcher writes subsequent
+performance logs to `%TEMP%\axiz-nvidia-current.log` unless overridden.
+The latest user's run did not leave a matching fresh profile, so the
+effect on the reported 0.1 FPS and the pre-submission stall is still open.
+
+Local archive: C:/Games/GTA6/Axiz-VIctory-Next/target/validated/nvidia-watch-density-rc4. SHA-256: 0A7411E1A3B18A8675C0C08F98293FD60921C217E5AD1E8E00E9068B43FE1D19.

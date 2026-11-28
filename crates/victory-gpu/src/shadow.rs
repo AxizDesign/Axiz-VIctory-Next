@@ -5540,41 +5540,6 @@ fn grid(kb: Option<u64>) -> u64 {
         Some(kb) if kb.is_power_of_two() && (64..=4096).contains(&kb) => kb << 10,
         _ => WINDOW,
     }
-
-    /// The compare after a submission (`Shadow::differing`) cuts a range of
-    /// 32 MiB or more into slices on several threads, each cut on a piece of
-    /// title memory. A copy that starts 32 KiB into a piece, compared from
-    /// its first byte: the first cut lay below the copy's start, so the
-    /// subtraction wrapped (and panicked with overflow checks), and in a
-    /// release build the first slice was never compared. Every changed byte
-    /// is found now, in the first slice too, and no unchanged piece.
-    #[test]
-    fn a_big_compare_finds_changes_in_its_first_slice() {
-        let Some(buffer) = warp_buffer() else {
-            return;
-        };
-        const LEN: usize = 48 << 20;
-        let before = vec![0u8; LEN];
-        let mut copy = before.clone();
-        let changed = [0usize, 100, (64 << 10) - 1, (64 << 10) + 5, 3 << 20, 20 << 20, 40 << 20, LEN - 1];
-        for &at in &changed {
-            copy[at] = 1;
-        }
-        // A title address 32 KiB into a 64 KiB piece (never read: the
-        // compare reads the copy's own bytes).
-        let start = 0x0012_3456_8000u64;
-        let shadow = Shadow::new(buffer, copy.as_mut_ptr(), 0, start, LEN as u64);
-        let found = shadow.differing(0, LEN, &before);
-        drop(shadow);
-        for &at in &changed {
-            assert!(found.iter().any(|&(a, n)| (a..a + n).contains(&at)), "the change at {at:#x} was not found: {found:x?}");
-        }
-        for &(a, n) in &found {
-            assert!(changed.iter().any(|&at| (a..a + n).contains(&at)), "an unchanged piece at {a:#x}+{n:#x}");
-            // Cut on pieces of title memory: each ends on a piece or at the range's end.
-            assert!((start as usize + a + n).is_multiple_of(super::PIECE) || a + n == LEN, "{a:#x}+{n:#x}");
-        }
-    }
 }
 
 /// The window (start, bytes) of title memory for an ask of `[address,
@@ -6151,4 +6116,45 @@ pub(crate) fn near(va: u64) -> String {
         ));
     }
     text
+}
+
+#[cfg(test)]
+mod large_compare_tests {
+    use super::*;
+
+    /// The compare after a submission (`Shadow::differing`) cuts a range of
+    /// 32 MiB or more into slices on several threads, each cut on a piece of
+    /// title memory. A copy that starts 32 KiB into a piece, compared from
+    /// its first byte: the first cut lay below the copy's start, so the
+    /// subtraction wrapped (and panicked with overflow checks), and in a
+    /// release build the first slice was never compared. Every changed byte
+    /// is found now, in the first slice too, and no unchanged piece.
+    #[test]
+    fn a_big_compare_finds_changes_in_its_first_slice() {
+        let Some(host) = crate::host::host() else {
+            return;
+        };
+        let (buffer, _) = host.shared_buffer(65536).expect("synthetic comparison buffer");
+        const LEN: usize = 48 << 20;
+        let before = vec![0u8; LEN];
+        let mut copy = before.clone();
+        let changed = [0usize, 100, (64 << 10) - 1, (64 << 10) + 5, 3 << 20, 20 << 20, 40 << 20, LEN - 1];
+        for &at in &changed {
+            copy[at] = 1;
+        }
+        // A title address 32 KiB into a 64 KiB piece (never read: the
+        // compare reads the copy's own bytes).
+        let start = 0x0012_3456_8000u64;
+        let shadow = Shadow::new(buffer, copy.as_mut_ptr(), 0, start, LEN as u64);
+        let found = shadow.differing(0, LEN, &before);
+        drop(shadow);
+        for &at in &changed {
+            assert!(found.iter().any(|&(a, n)| (a..a + n).contains(&at)), "the change at {at:#x} was not found: {found:x?}");
+        }
+        for &(a, n) in &found {
+            assert!(changed.iter().any(|&at| (a..a + n).contains(&at)), "an unchanged piece at {a:#x}+{n:#x}");
+            // Cut on pieces of title memory: each ends on a piece or at the range's end.
+            assert!((start as usize + a + n).is_multiple_of(super::PIECE) || a + n == LEN, "{a:#x}+{n:#x}");
+        }
+    }
 }

@@ -21,3 +21,6 @@ pub trait Converter: Send + Sync {
     fn version(&self) -> u32;
     fn convert(&self, input: &[u8]) -> anyhow::Result<Vec<u8>>;
 }
+
+mod in_flight;
+pub use in_flight::InFlight;

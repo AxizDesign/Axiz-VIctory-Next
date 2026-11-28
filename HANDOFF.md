@@ -55,3 +55,13 @@ and deferred work.
   CPU performance control for an inherited optimization.
 - No title was launched. Gameplay stability, rendering under sustained
   streaming pressure, FPS and the old GPU hang remain unverified here.
+
+## Diagnostic build
+
+The diagnostics executable is under
+`C:\Games\GTA6\Axiz-VIctory-NVIDIA-Reference\diagnostics\diag`.
+The typeless UAV fixture passed in Release and in diagnostics with DRED
+enabled. Enabling the D3D12 debug layer caused the diagnostic fixture
+to stop during host-device initialization on this Windows setup, both
+with and without GPU-based validation. Full GBV coverage is unresolved.
+The runtime leaves the requested validation settings in place.
